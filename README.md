@@ -4,10 +4,7 @@
 
 ## Ссылка на репозиторий
 
-Укажи здесь ссылку на GitHub-репозиторий после загрузки проекта:
-
-`https://github.com/<your-username>/soc-log-clustering`
-
+https://github.com/hemisshh/ml_project
 ---
 
 ## Описание проекта
