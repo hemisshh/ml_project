@@ -233,6 +233,8 @@ soc-log-clustering/
 ├── docker-compose.yml
 ├── README.md
 └── requirements.txt
+```
+
 ---
 ## Инструкции по запуску
 
