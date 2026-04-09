@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SOC Log Clustering UI</title>
+    <link rel="stylesheet" href="/static/css/styles.css" />
+</head>
+<body>
+<div class="page">
+    <header class="hero">
+        <div>
+            <p class="eyebrow">SOC LOG CLUSTERING</p>
+            <h1>Log Event Classifier</h1>
+        </div>
+    </header>
+
+    <section class="guide card">
+        <div class="card-header">
+            <h2>Как пользоваться</h2>
+        </div>
+        <div class="guide-grid">
+            <div class="guide-step">
+                <span class="guide-num">1</span>
+                <div>
+                    <strong>Вставь лог-событие</strong>
+                    <p>Можно вставить свой лог или выбрать один из готовых примеров ниже.</p>
+                </div>
+            </div>
+            <div class="guide-step">
+                <span class="guide-num">2</span>
+                <div>
+                    <strong>Запусти кластеризацию</strong>
+                    <p>Нажми кнопку <b>«Кластеризовать»</b> или используй <b>Cmd/Ctrl + Enter</b>.</p>
+                </div>
+            </div>
+            <div class="guide-step">
+                <span class="guide-num">3</span>
+                <div>
+                    <strong>Изучи результат</strong>
+                    <p>Сервис покажет кластер, нормализованный текст и похожие примеры из этого кластера.</p>
+                </div>
+            </div>
+            <div class="guide-step">
+                <span class="guide-num">4</span>
+                <div>
+                    <strong>Используй историю</strong>
+                    <p>Клик по карточке справа подставит событие обратно в поле для повторной проверки.</p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <main class="grid">
+        <section class="card card-main">
+            <div class="card-header">
+                <h2>Новое событие</h2>
+                <div class="actions-inline">
+                    <button class="secondary-btn" id="clearBtn">Clear</button>
+                    <button class="primary-btn" id="clusterBtn">Кластеризовать</button>
+                </div>
+            </div>
+
+            <label for="rawEvent" class="label">Raw log event</label>
+            <textarea id="rawEvent" placeholder="Вставь сюда лог-событие..."></textarea>
+            <p class="input-hint">Подсказка: для быстрого запуска используй Cmd + Enter или Ctrl + Enter.</p>
+
+            <div class="samples">
+                <button class="sample-btn" data-sample="Jul 11 10:15:30 combo sshd(pam_unix)[99999]: authentication failure; logname= uid=0 euid=0 tty=NODEVssh ruser= rhost=192.168.1.10 user=root">
+                    SSH auth failure
+                </button>
+                <button class="sample-btn" data-sample="Jul 11 10:16:00 combo logrotate: ALERT exited abnormally with [1]">
+                    Logrotate alert
+                </button>
+                <button class="sample-btn" data-sample="Jul 11 10:19:00 combo ftpd[66666]: connection from 10.0.0.5 (example.org) at Mon Jul 11 10:19:00 2005">
+                    FTP connection
+                </button>
+            </div>
+
+            <div id="statusBox" class="status hidden"></div>
+
+            <div id="resultCard" class="result hidden">
+                <div class="result-top">
+                    <div class="result-id-wrap">
+                        <p class="muted">Cluster ID</p>
+                        <div class="cluster-row">
+                            <h3 id="clusterId">—</h3>
+                            <span class="cluster-badge" id="clusterBadge">Cluster</span>
+                        </div>
+                    </div>
+                    <div class="pill" id="servicePill">—</div>
+                </div>
+
+                <div class="result-block">
+                    <p class="muted">Normalized message</p>
+                    <pre id="normMessage"></pre>
+                </div>
+
+                <div class="result-block">
+                    <p class="muted">Cluster text</p>
+                    <pre id="clusterText"></pre>
+                </div>
+
+                <div class="result-block">
+                    <p class="muted">Similar examples</p>
+                    <ul id="examplesList" class="examples-list"></ul>
+                </div>
+            </div>
+        </section>
+
+        <section class="card card-side">
+            <div class="card-header">
+                <h2>Recent requests</h2>
+                <button class="secondary-btn" id="refreshBtn">Refresh</button>
+            </div>
+
+            <div id="historyList" class="history-list">
+                <p class="empty-text">Пока нет сохраненных запросов.</p>
+            </div>
+        </section>
+    </main>
+</div>
+
+<script>
+    const rawEventInput = document.getElementById("rawEvent");
+    const clusterBtn = document.getElementById("clusterBtn");
+    const clearBtn = document.getElementById("clearBtn");
+    const refreshBtn = document.getElementById("refreshBtn");
+    const resultCard = document.getElementById("resultCard");
+    const statusBox = document.getElementById("statusBox");
+
+    const clusterIdEl = document.getElementById("clusterId");
+    const clusterBadgeEl = document.getElementById("clusterBadge");
+    const servicePillEl = document.getElementById("servicePill");
+    const normMessageEl = document.getElementById("normMessage");
+    const clusterTextEl = document.getElementById("clusterText");
+    const examplesListEl = document.getElementById("examplesList");
+    const historyListEl = document.getElementById("historyList");
+
+    function setStatus(message, type = "info") {
+        statusBox.textContent = message;
+        statusBox.className = `status ${type}`;
+    }
+
+    function hideStatus() {
+        statusBox.className = "status hidden";
+        statusBox.textContent = "";
+    }
+
+    function setButtonLoading(isLoading) {
+        clusterBtn.disabled = isLoading;
+        clusterBtn.textContent = isLoading ? "Кластеризация..." : "Кластеризовать";
+    }
+
+    function setClusterBadge(clusterId) {
+        const tone = clusterId % 5;
+        clusterBadgeEl.textContent = `Cluster ${clusterId}`;
+        clusterBadgeEl.className = `cluster-badge tone-${tone}`;
+    }
+
+    function renderResult(data) {
+        clusterIdEl.textContent = data.cluster_id;
+        setClusterBadge(data.cluster_id);
+        servicePillEl.textContent = data.norm_service || "unknown";
+        normMessageEl.textContent = data.norm_message || "Нет нормализованного сообщения.";
+        clusterTextEl.textContent = data.cluster_text || "Нет cluster text.";
+
+        examplesListEl.innerHTML = "";
+        const examples = data.examples || [];
+        if (!examples.length) {
+            const li = document.createElement("li");
+            li.textContent = "Похожие примеры не найдены.";
+            examplesListEl.appendChild(li);
+        } else {
+            examples.forEach(example => {
+                const li = document.createElement("li");
+                li.textContent = example;
+                examplesListEl.appendChild(li);
+            });
+        }
+
+        resultCard.classList.remove("hidden");
+    }
+
+    async function clusterEvent() {
+        const raw_event = rawEventInput.value.trim();
+
+        if (!raw_event) {
+            setStatus("Сначала вставь лог-событие.", "error");
+            return;
+        }
+
+        setButtonLoading(true);
+        setStatus("Кластеризация...", "info");
+        resultCard.classList.add("hidden");
+
+        try {
+            const response = await fetch("/cluster", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({ raw_event })
+            });
+
+            if (!response.ok) {
+                throw new Error("Ошибка при обращении к API");
+            }
+
+            const data = await response.json();
+            renderResult(data);
+            setStatus("Событие успешно кластеризовано.", "success");
+            await loadHistory();
+        } catch (error) {
+            setStatus("Не удалось выполнить кластеризацию.", "error");
+        } finally {
+            setButtonLoading(false);
+        }
+    }
+
+    function attachHistoryClick(block, rawEvent) {
+        block.addEventListener("click", () => {
+            rawEventInput.value = rawEvent;
+            rawEventInput.focus();
+            setStatus("Событие подставлено из истории. Теперь можно повторно запустить кластеризацию.", "info");
+        });
+    }
+
+    async function loadHistory() {
+        try {
+            const response = await fetch("/requests?limit=10");
+            if (!response.ok) {
+                throw new Error("Ошибка загрузки истории");
+            }
+
+            const data = await response.json();
+            historyListEl.innerHTML = "";
+
+            if (!data.length) {
+                historyListEl.innerHTML = `<p class="empty-text">Пока нет сохраненных запросов.</p>`;
+                return;
+            }
+
+            data.forEach(item => {
+                const block = document.createElement("div");
+                block.className = "history-item";
+
+                const previewMessage = item.norm_message && item.norm_message.trim()
+                    ? item.norm_message
+                    : "Нет нормализованного сообщения.";
+
+                block.innerHTML = `
+                    <div class="history-top">
+                        <span class="history-cluster">Cluster ${item.cluster_id}</span>
+                        <span class="history-date">${item.created_at}</span>
+                    </div>
+                    <div class="history-service">${item.norm_service || "unknown"}</div>
+                    <div class="history-message">${previewMessage}</div>
+                `;
+
+                attachHistoryClick(block, item.raw_event);
+                historyListEl.appendChild(block);
+            });
+        } catch (error) {
+            historyListEl.innerHTML = `<p class="empty-text">Не удалось загрузить историю.</p>`;
+        }
+    }
+
+    clusterBtn.addEventListener("click", clusterEvent);
+
+    clearBtn.addEventListener("click", () => {
+        rawEventInput.value = "";
+        resultCard.classList.add("hidden");
+        hideStatus();
+        rawEventInput.focus();
+    });
+
+    refreshBtn.addEventListener("click", loadHistory);
+
+    rawEventInput.addEventListener("keydown", (event) => {
+        const isShortcut = (event.metaKey || event.ctrlKey) && event.key === "Enter";
+        if (isShortcut) {
+            event.preventDefault();
+            clusterEvent();
+        }
+    });
+
+    document.querySelectorAll(".sample-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+            rawEventInput.value = btn.dataset.sample;
+            hideStatus();
+            rawEventInput.focus();
+        });
+    });
+
+    loadHistory();
+</script>
+</body>
+</html>
