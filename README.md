@@ -233,3 +233,272 @@ soc-log-clustering/
 ├── docker-compose.yml
 ├── README.md
 └── requirements.txt
+
+## Инструкции по запуску
+
+### Вариант 1. Локальный запуск
+
+#### Требования
+
+Перед запуском должны быть установлены:
+- Python 3.11+
+- `pip`
+
+#### Шаги запуска
+
+1. Клонировать репозиторий:
+
+```bash
+git clone https://github.com/hemisshh/ml_project.git
+cd ml_project
+```
+
+2. Создать виртуальное окружение:
+
+```bash
+python3 -m venv venv
+```
+
+3. Активировать виртуальное окружение:
+
+**macOS / Linux**
+```bash
+source venv/bin/activate
+```
+
+**Windows (PowerShell)**
+```powershell
+venv\Scripts\Activate.ps1
+```
+
+4. Установить зависимости:
+
+```bash
+pip install -r requirements.txt
+```
+
+5. Запустить сервис:
+
+```bash
+uvicorn app.main:app --reload
+```
+
+После запуска будут доступны:
+- Web UI: `http://127.0.0.1:8000/`
+- Swagger UI: `http://127.0.0.1:8000/docs`
+
+#### Примечание
+
+В репозитории уже включены:
+- обученные артефакты модели (`artifacts/`)
+- исходный датасет (`data/raw/Linux_2k.log`)
+
+Поэтому для проверки **переобучать модель не требуется**.
+
+---
+
+### Вариант 2. Запуск через Docker
+
+#### Требования
+
+Перед запуском должны быть установлены:
+- Docker
+- Docker Compose
+
+#### Шаги запуска
+
+1. Клонировать репозиторий:
+
+```bash
+git clone https://github.com/hemisshh/ml_project.git
+cd ml_project
+```
+
+2. Запустить проект:
+
+```bash
+docker compose up --build
+```
+
+После запуска будут доступны:
+- Web UI: `http://127.0.0.1:8000/`
+- Swagger UI: `http://127.0.0.1:8000/docs`
+
+#### Остановка контейнера
+
+```bash
+docker compose down
+```
+
+---
+
+## API
+
+### 1. Проверка состояния сервиса
+
+**GET** `/health`
+
+Возвращает статус сервиса.
+
+#### Пример запроса
+
+```bash
+curl -X GET "http://127.0.0.1:8000/health"
+```
+
+#### Пример ответа
+
+```json
+{
+  "status": "ok"
+}
+```
+
+---
+
+### 2. Кластеризация нового события
+
+**POST** `/cluster`
+
+Принимает одно новое лог-событие и возвращает:
+- номер кластера;
+- нормализованный сервис;
+- нормализованное сообщение;
+- итоговый `cluster_text`;
+- примеры похожих событий из того же кластера.
+
+#### Пример запроса
+
+```bash
+curl -X POST "http://127.0.0.1:8000/cluster" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "raw_event": "Jul 11 10:15:30 combo sshd(pam_unix)[99999]: authentication failure; logname= uid=0 euid=0 tty=NODEVssh ruser= rhost=192.168.1.10 user=root"
+  }'
+```
+
+#### Пример ответа
+
+```json
+{
+  "cluster_id": 2,
+  "cluster_text": "sshd(pam_unix) authentication failure; logname= uid=<NUM> euid=<NUM> tty=nodevssh ruser= rhost=<IP> user=<USER>",
+  "norm_service": "sshd(pam_unix)",
+  "norm_message": "authentication failure; logname= uid=<NUM> euid=<NUM> tty=nodevssh ruser= rhost=<IP> user=<USER>",
+  "examples": [
+    "sshd(pam_unix) authentication failure; logname= uid=<NUM> euid=<NUM> tty=nodevssh ruser= rhost=<IP>",
+    "sshd(pam_unix) authentication failure; logname= uid=<NUM> euid=<NUM> tty=nodevssh ruser= rhost=<HOST> user=<USER>",
+    "sshd(pam_unix) authentication failure; logname= uid=<NUM> euid=<NUM> tty=nodevssh ruser= rhost=<HOST>"
+  ]
+}
+```
+
+---
+
+### 3. Получение истории запросов
+
+**GET** `/requests`
+
+Возвращает последние сохраненные запросы.
+
+#### Пример запроса
+
+```bash
+curl -X GET "http://127.0.0.1:8000/requests?limit=10"
+```
+
+#### Пример ответа
+
+```json
+[
+  {
+    "id": 1,
+    "raw_event": "Jul 11 10:15:30 combo sshd(pam_unix)[99999]: authentication failure; logname= uid=0 euid=0 tty=NODEVssh ruser= rhost=192.168.1.10 user=root",
+    "cluster_id": 2,
+    "norm_service": "sshd(pam_unix)",
+    "norm_message": "authentication failure; logname= uid=<NUM> euid=<NUM> tty=nodevssh ruser= rhost=<IP> user=<USER>",
+    "cluster_text": "sshd(pam_unix) authentication failure; logname= uid=<NUM> euid=<NUM> tty=nodevssh ruser= rhost=<IP> user=<USER>",
+    "created_at": "2026-04-08 19:44:33"
+  }
+]
+```
+
+---
+
+### 4. Web UI
+
+**GET** `/`
+
+Открывает веб-интерфейс для ручной проверки решения.
+
+В интерфейсе можно:
+- вставить лог вручную;
+- использовать готовые примеры;
+- кластеризовать событие;
+- посмотреть историю последних запросов.
+
+---
+
+## Как проверить решение
+
+Для быстрой проверки можно выполнить следующий сценарий:
+
+1. Запустить проект одним из способов, описанных выше.
+2. Открыть Swagger UI:
+   - `http://127.0.0.1:8000/docs`
+3. Выполнить:
+   - `GET /health`
+   - `POST /cluster`
+   - `GET /requests`
+4. Либо открыть Web UI:
+   - `http://127.0.0.1:8000/`
+5. Вставить пример события и проверить, что:
+   - возвращается `cluster_id`;
+   - отображается нормализованный текст;
+   - запрос сохраняется в истории.
+
+---
+
+## Дополнительно
+
+### Повторное обучение модели
+
+При необходимости модель можно переобучить командой:
+
+```bash
+python notebooks/step_03_cluster.py
+```
+
+Это заново создаст артефакты в папке `artifacts/`.
+
+### Быстрая локальная проверка предсказания
+
+Для теста функции предсказания отдельно можно использовать:
+
+```bash
+python notebooks/step_04_predict.py
+```
+
+---
+
+## Возможные улучшения
+
+Возможные направления развития:
+- поддержка нескольких источников логов;
+- использование более продвинутых эмбеддингов;
+- отдельный режим поиска аномалий;
+- улучшение кластеризации редких системных событий;
+- расширение Web UI;
+- поиск и фильтрация по истории запросов.
+
+---
+
+## Итог
+
+Решение представляет собой рабочий прототип сервиса кластеризации логов, который включает:
+- ML-часть для кластеризации;
+- REST API;
+- SQL-хранилище запросов;
+- Web UI;
+- запуск через Docker;
+- документацию с инструкциями по запуску, архитектурой, выбором технологий и результатами оценки качества.
